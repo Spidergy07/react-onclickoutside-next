@@ -16,6 +16,7 @@
  */
 
 // Fiber work tags. Stable since React 16; 26 and 27 were added in React 19.
+// Unlike React's findCurrentHostFiber, hoistables (26) are skipped below.
 const HOST_ROOT = 3;
 const HOST_COMPONENT = 5;
 const HOST_TEXT = 6;
@@ -29,7 +30,7 @@ function getFiber(instance) {
 
 function isHost(fiber) {
   const tag = fiber.tag;
-  return tag === HOST_COMPONENT || tag === HOST_TEXT || tag === HOST_HOISTABLE || tag === HOST_SINGLETON;
+  return tag === HOST_COMPONENT || tag === HOST_TEXT || tag === HOST_SINGLETON;
 }
 
 function inChildSet(parent, fiber) {
@@ -110,6 +111,9 @@ function findCurrentFiber(fiber) {
 }
 
 function findFirstHostFiber(fiber) {
+  // React 19 moves <title>, <meta>, <link> and async <script> into <head>,
+  // so they are not part of the component's own DOM. Skip them.
+  if (fiber.tag === HOST_HOISTABLE) return null;
   if (isHost(fiber)) return fiber;
   let child = fiber.child;
   while (child) {

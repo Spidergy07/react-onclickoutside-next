@@ -53,7 +53,11 @@ describe(`HOC on React ${React.version}`, () => {
     }
     const Arrow = () => <span data-testid="arrow">x</span>;
     const Memo = React.memo(() => <span data-testid="memo">x</span>);
-    const Forward = React.forwardRef((props, ref) => <span ref={ref} data-testid="forward">x</span>);
+    const Forward = React.forwardRef((props, ref) => (
+      <span ref={ref} data-testid="forward">
+        x
+      </span>
+    ));
     const Wrapped = [Plain, Arrow, Memo, Forward].map(c => onClickOutside(c));
     render(
       <>
@@ -140,23 +144,141 @@ describe(`HOC on React ${React.version}`, () => {
     expect(onOutside).toHaveBeenCalledTimes(1);
   });
 
-  it('uses the outsideClickRef prop when the component attaches it', () => {
-    const Panel = onClickOutside(function Panel({ outsideClickRef }) {
-      return (
-        <div>
-          <span data-testid="header">header</span>
-          <div ref={outsideClickRef} data-testid="body">
-            body
+  it('uses the outsideClickRef prop when enabled in the config', () => {
+    const Panel = onClickOutside(
+      function Panel({ outsideClickRef }) {
+        return (
+          <div>
+            <span data-testid="header">header</span>
+            <div ref={outsideClickRef} data-testid="body">
+              body
+            </div>
           </div>
-        </div>
-      );
-    });
+        );
+      },
+      { outsideClickRef: true },
+    );
     const handler = vi.fn();
     render(<Panel handleClickOutside={handler} />);
     fireEvent.mouseDown(screen.getByTestId('body'));
     expect(handler).not.toHaveBeenCalled();
     // The header is outside the element the ref was attached to.
     fireEvent.mouseDown(screen.getByTestId('header'));
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not pass outsideClickRef unless asked, so spread props stay clean', () => {
+    const seen = [];
+    // The props upstream injects, stripped as a typical wrapped component does.
+    // eslint-disable-next-line no-unused-vars
+    const Spread = onClickOutside(function Spread({
+      enableOnClickOutside,
+      disableOnClickOutside,
+      handleClickOutside,
+      eventTypes,
+      outsideClickIgnoreClass,
+      preventDefault,
+      stopPropagation,
+      wrappedRef,
+      ...rest
+    }) {
+      seen.push(Object.keys(rest));
+      return <div {...rest} />;
+    });
+    render(<Spread handleClickOutside={() => {}} id="spread" />);
+    expect(seen[0]).toEqual(['id']);
+  });
+
+  it.skipIf(REACT_MAJOR < 19)('skips elements React 19 hoists into <head>', () => {
+    const Page = onClickOutside(function Page() {
+      return (
+        <>
+          <title>Menu</title>
+          <link rel="stylesheet" href="/menu.css" precedence="default" />
+          <div data-testid="menu">menu</div>
+        </>
+      );
+    });
+    allowConsole(/menu\.css|stylesheet/i);
+    const handler = vi.fn();
+    render(<Page handleClickOutside={handler} />);
+    fireEvent.mouseDown(screen.getByTestId('menu'));
+    expect(handler).not.toHaveBeenCalled();
+    fireEvent.mouseDown(document.body);
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('wraps React.memo around a class and reaches its handleClickOutside', () => {
+    const onOutside = vi.fn();
+    class Inner extends React.Component {
+      handleClickOutside() {
+        onOutside();
+      }
+      render() {
+        return <div data-testid="memo-class" />;
+      }
+    }
+    const Wrapped = onClickOutside(React.memo(Inner));
+    const ref = React.createRef();
+    render(<Wrapped ref={ref} />);
+    expect(ref.current.getInstance()).toBeInstanceOf(Inner);
+    fireEvent.mouseDown(screen.getByTestId('memo-class'));
+    expect(onOutside).not.toHaveBeenCalled();
+    fireEvent.mouseDown(document.body);
+    expect(onOutside).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the DOM node a forwardRef component passes to wrappedRef, as upstream did', () => {
+    const received = [];
+    const Field = React.forwardRef(function Field({ wrappedRef }, ref) {
+      return (
+        <div>
+          <span data-testid="label">label</span>
+          <input data-testid="input" ref={wrappedRef} />
+        </div>
+      );
+    });
+    const Wrapped = onClickOutside(Field, {
+      handleClickOutside: instance => event => received.push([instance, event.target]),
+    });
+    render(<Wrapped />);
+    const input = screen.getByTestId('input');
+    fireEvent.mouseDown(input);
+    expect(received).toHaveLength(0);
+    fireEvent.mouseDown(screen.getByTestId('label'));
+    expect(received).toHaveLength(1);
+    expect(received[0][0]).toBe(input);
+  });
+
+  it("guards the node of the instance returned by a wrapped class's getInstance()", () => {
+    const handler = vi.fn();
+    // Upstream resolves both the handler and the node through getInstance().
+    class Inner extends React.Component {
+      handleClickOutside() {
+        handler();
+      }
+      render() {
+        return <section data-testid="inner" />;
+      }
+    }
+    class Outer extends React.Component {
+      inner = React.createRef();
+      getInstance() {
+        return this.inner.current;
+      }
+      render() {
+        return (
+          <div data-testid="outer">
+            <Inner ref={this.inner} />
+          </div>
+        );
+      }
+    }
+    const Wrapped = onClickOutside(Outer);
+    render(<Wrapped />);
+    fireEvent.mouseDown(screen.getByTestId('inner'));
+    expect(handler).not.toHaveBeenCalled();
+    fireEvent.mouseDown(screen.getByTestId('outer'));
     expect(handler).toHaveBeenCalledTimes(1);
   });
 

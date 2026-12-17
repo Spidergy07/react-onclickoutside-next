@@ -4,9 +4,9 @@
 
 First release of the maintained fork, based on react-onclickoutside 6.13.2.
 
-- React 19 support: `findDOMNode` is no longer used. The guarded element comes from `setClickOutsideRef`, the new `outsideClickRef` prop, or the first DOM node the component renders (found through the component instance, without adding DOM).
-- The guarded element is resolved on each event, so components that swap their root element are handled.
-- Fix: wrapping arrow functions, `React.memo` and `forwardRef` components no longer throws on mount.
+- React 19 support: `findDOMNode` is no longer used. The guarded element comes from `setClickOutsideRef`, the new opt-in `outsideClickRef` prop (`{ outsideClickRef: true }` in the config), or the first DOM node the component renders (found through the component instance, without adding DOM). Elements React 19 hoists into `<head>` are skipped.
+- The guarded element is looked up again when the cached one has left the document, so components that swap their root element are handled.
+- Fix: wrapping arrow functions, `React.memo` and `forwardRef` components no longer throws on mount. `React.memo` around a class receives a real `ref`.
 - New `useOnClickOutside(refs, handler, options)` hook.
 - TypeScript types are bundled (from `@types/react-onclickoutside` 6.7, plus `setClickOutsideRef`, `outsideClickRef`, `IGNORE_CLASS_NAME` and the hook).
 - Package: ESM (`.mjs`) and CommonJS builds behind `exports`, `sideEffects: false`, peer range `react`/`react-dom` `>=16.8 <20`. The UMD build was dropped.

@@ -69,12 +69,12 @@ Then reinstall and check with `npm ls react-onclickoutside` (or `yarn why`, `pnp
 
 - **No findDOMNode.** The HOC finds the element it guards in this order:
   1. `setClickOutsideRef` from the config object or from the wrapped class (same as upstream);
-  2. new: the `outsideClickRef` prop, if the wrapped component attached it to an element;
-  3. otherwise the first DOM node the component renders, which is what `findDOMNode` returned.
+  2. new, opt-in: the `outsideClickRef` prop, if you enabled it with `{ outsideClickRef: true }` and the component attached it to an element;
+  3. otherwise the first DOM node the component renders, which is what `findDOMNode` returned. A DOM node passed to `wrappedRef` is used as is, and for classes the lookup starts from the instance `getInstance()` returns, both as upstream.
 
-  Step 3 walks React's internal fiber tree from the HOC's own instance, the same walk `findDOMNode` did internally. It adds nothing to the DOM, so tables, SVG and CSS child selectors keep working. It does rely on React internals that have been stable from React 16 to 19; if you want to stay on public API only, use `outsideClickRef` or `setClickOutsideRef`.
-- **The element is looked up on every event**, not only when the HOC re-renders, so a wrapped component that swaps its root element with its own state is still handled correctly.
-- **Arrow functions, `React.memo` and `forwardRef` can be wrapped.** Upstream threw on mount for these (`Cannot read properties of undefined (reading 'getInstance')`) because they have no `prototype`.
+  Step 3 walks React's internal fiber tree from the component instance, the same walk `findDOMNode` did internally. It adds nothing to the DOM, so tables, SVG and CSS child selectors keep working. It does rely on React internals that have been stable from React 16 to 19; if you want to stay on public API only, use `outsideClickRef` or `setClickOutsideRef`. On React 19, elements React hoists into `<head>` (`<title>`, `<meta>`, `<link>`, async `<script>`) are skipped, since they are not inside your component.
+- **The element is cached and looked up again when it leaves the document**, so a wrapped component that swaps its root element with its own state is still handled, without walking the tree on every click.
+- **Arrow functions, `React.memo` and `forwardRef` can be wrapped.** Upstream threw on mount for these (`Cannot read properties of undefined (reading 'getInstance')`) unless they passed something to `wrappedRef`. `React.memo` around a class now gets a real `ref`, so its `handleClickOutside` method is found.
 - **`useOnClickOutside` hook** for function components, with the same options.
 - **Types ship with the package**, extended with `setClickOutsideRef`, `outsideClickRef` and the hook.
 - No UMD build anymore. React 19 itself no longer ships UMD files.
@@ -114,18 +114,23 @@ const Menu = onClickOutside(function Menu() {
 <Menu handleClickOutside={() => setOpen(false)} />;
 ```
 
-To choose which element counts as inside, attach `outsideClickRef`:
+To choose which element counts as inside, enable `outsideClickRef` and attach it:
 
 ```js
-const Popover = onClickOutside(function Popover({ outsideClickRef, title }) {
-  return (
-    <div>
-      <h2>{title}</h2>
-      <div ref={outsideClickRef} className="popover-body">...</div>
-    </div>
-  );
-});
+const Popover = onClickOutside(
+  function Popover({ outsideClickRef, title }) {
+    return (
+      <div>
+        <h2>{title}</h2>
+        <div ref={outsideClickRef} className="popover-body">...</div>
+      </div>
+    );
+  },
+  { outsideClickRef: true },
+);
 ```
+
+It is opt-in so that components which spread their remaining props onto a DOM element do not get a new unknown-prop warning.
 
 ### Hook
 
@@ -165,7 +170,7 @@ function Dropdown() {
 | `stopPropagation` | `false` | Call `event.stopPropagation()`. Each instance has its own document listener, so this does not stop other instances. |
 | `excludeScrollbar` | `false` | Ignore clicks on the page scrollbar. Can also be set in the config object. |
 
-The wrapped component receives `enableOnClickOutside()`, `disableOnClickOutside()` and `outsideClickRef` as props. The wrapper instance has `getInstance()` (the wrapped class instance) and the static `getClass()`.
+The wrapped component receives `enableOnClickOutside()` and `disableOnClickOutside()` as props (plus `outsideClickRef` when enabled in the config). The wrapper instance has `getInstance()` (the wrapped class instance) and the static `getClass()`.
 
 ### Config object
 
@@ -174,10 +179,16 @@ The wrapped component receives `enableOnClickOutside()`, `disableOnClickOutside(
 - `handleClickOutside: instance => handler` to use a method other than `handleClickOutside`.
 - `excludeScrollbar: true` to make that the default for every instance.
 - `setClickOutsideRef: () => instance => element` to choose the element yourself.
+- `outsideClickRef: true` to pass the `outsideClickRef` prop described above.
 
 A class can also define `setClickOutsideRef()` returning the element.
 
 If no handler is found, the HOC throws on the first outside click, as upstream does.
+
+## Limitations
+
+- The default lookup (step 3 above) reads React's fiber tree, which is not public API. It is checked against the real `findDOMNode` on React 18 in the test suite and works on 16.8 to 19.3, but a future React major could change it. `outsideClickRef` and `setClickOutsideRef` avoid it.
+- Like `findDOMNode`, only the first DOM node counts. If a component returns a fragment, clicks on its later siblings count as outside; use `outsideClickRef` on a wrapper you render yourself if that matters.
 
 ## Development
 

@@ -14,6 +14,8 @@ export interface HandleClickOutside<T> {
 export interface ConfigObject {
     handleClickOutside?: HandleClickOutside<any>["handleClickOutside"] | ((instance: any) => (event: any) => void) | undefined;
     excludeScrollbar?: boolean | undefined;
+    /** Pass an `outsideClickRef` prop to the wrapped component (see InjectedOnClickOutProps). */
+    outsideClickRef?: boolean | undefined;
     /** Return a function that maps the wrapped instance to the DOM node that counts as "inside". */
     setClickOutsideRef?: (() => (instance: any) => Element | null | undefined) | undefined;
 }
@@ -22,8 +24,9 @@ export interface InjectedOnClickOutProps {
     disableOnClickOutside(): void;
     enableOnClickOutside(): void;
     /**
-     * Attach to the element that counts as "inside". Optional: without it the
-     * HOC uses the first DOM node the component renders, like findDOMNode did.
+     * Only passed when the config has `outsideClickRef: true`. Attach it to the
+     * element that counts as "inside". Without it the HOC uses the first DOM
+     * node the component renders, like findDOMNode did.
      */
     outsideClickRef?: (node: Element | null) => void;
 }

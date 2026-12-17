@@ -29,6 +29,19 @@ function getEventHandlerOptions(instance, eventName) {
   return handlerOptions;
 }
 
+function isClassComponent(C) {
+  return !!(C && C.prototype && C.prototype.isReactComponent);
+}
+
+// Class components, and React.memo around a class, get a real `ref`.
+function takesRef(C) {
+  return isClassComponent(C) || !!(C && C.$$typeof === Symbol.for('react.memo') && isClassComponent(C.type));
+}
+
+function isDOMNode(value) {
+  return !!value && typeof value === 'object' && typeof value.nodeType === 'number';
+}
+
 /**
  * This function generates the HOC function that you'll use
  * in order to impart onOutsideClick listening to an
@@ -63,9 +76,13 @@ export default function onClickOutsideHOC(WrappedComponent, config) {
      * Access the WrappedComponent's instance.
      */
     getInstance() {
-      // Function components (including arrow functions, which have no
-      // prototype), memo and forwardRef have no instance of their own.
-      if (!(WrappedComponent.prototype && WrappedComponent.prototype.isReactComponent)) {
+      if (WrappedComponent.prototype && !WrappedComponent.prototype.isReactComponent) {
+        return this;
+      }
+      // Arrow functions, memo and forwardRef have no prototype. Upstream
+      // returned whatever they passed to `wrappedRef`, and crashed when that
+      // was nothing; fall back to the HOC itself instead.
+      if (!takesRef(WrappedComponent) && this.instanceRef == null) {
         return this;
       }
       const ref = this.instanceRef;
@@ -111,13 +128,21 @@ export default function onClickOutsideHOC(WrappedComponent, config) {
         return this.__refNode;
       }
 
-      // Same lookup findDOMNode did, without findDOMNode.
+      // Same lookup findDOMNode(instance) did, without findDOMNode: a DOM node
+      // passed to wrappedRef is used as is, a class instance is searched from
+      // its own position in the tree, anything else from the HOC.
+      if (isDOMNode(instance)) return instance;
+      if (instance && instance !== this) {
+        const node = findHostNode(instance);
+        if (node) return node;
+      }
       return findHostNode(this);
     };
 
     __setOutsideClickRef = node => {
       this.__refAttached = true;
       this.__refNode = node;
+      this.componentNode = node;
     };
 
     /**
@@ -181,9 +206,13 @@ export default function onClickOutsideHOC(WrappedComponent, config) {
       }
 
       handlersMap[this._uid] = event => {
-        // Resolved per event so the node stays right when the wrapped
-        // component swaps its root element without the HOC re-rendering.
-        this.componentNode = this.__getComponentNode();
+        // The node is cached from mount/update. Look it up again if it has
+        // left the document, e.g. when the wrapped component swapped its root
+        // element through its own state without the HOC re-rendering.
+        const cached = this.componentNode;
+        if (cached == null || cached.isConnected === false) {
+          this.componentNode = this.__getComponentNode();
+        }
         if (this.componentNode === null) return;
 
         if (this.initTimeStamp > event.timeStamp) return;
@@ -243,7 +272,7 @@ export default function onClickOutsideHOC(WrappedComponent, config) {
       // eslint-disable-next-line no-unused-vars
       let { excludeScrollbar, ...props } = this.props;
 
-      if (WrappedComponent.prototype && WrappedComponent.prototype.isReactComponent) {
+      if (takesRef(WrappedComponent)) {
         props.ref = this.getRef;
       } else {
         props.wrappedRef = this.getRef;
@@ -251,7 +280,11 @@ export default function onClickOutsideHOC(WrappedComponent, config) {
 
       props.disableOnClickOutside = this.disableOnClickOutside;
       props.enableOnClickOutside = this.enableOnClickOutside;
-      props.outsideClickRef = this.__setOutsideClickRef;
+      // Opt-in, so components that spread their remaining props onto a DOM
+      // element do not get a new unknown-prop warning.
+      if (config && config.outsideClickRef) {
+        props.outsideClickRef = this.__setOutsideClickRef;
+      }
 
       return createElement(WrappedComponent, props);
     }
