@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.14.1
+
+No code changes. Published from GitHub Actions with npm provenance.
+
 ## 6.14.0 (react-onclickoutside-next)
 
 First release of the maintained fork, based on react-onclickoutside 6.13.2.
